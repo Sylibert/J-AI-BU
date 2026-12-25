@@ -16,6 +16,7 @@ export interface GroupMemberStat {
   hasValidatedToday: boolean;
   monthCount: number;
   isCurrentUser: boolean;
+  loggedDates: string[];
 }
 
 declare global {

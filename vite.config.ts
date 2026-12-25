@@ -4,9 +4,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const isGitHubPages = process.env.GITHUB_ACTIONS === 'true';
+  const basePath = command === 'serve' ? '/' : isGitHubPages ? '/J-AI-BU/' : './';
+  const pwaScope = isGitHubPages ? '/J-AI-BU/' : './';
+
   return {
-    base: '/J-AI-BU/',
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
@@ -14,7 +18,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'sw-notifications.js'],
         manifest: {
-          id: '/J-AI-BU/',
+          id: pwaScope,
           name: 'GBU — Suivi Quotidien',
           short_name: 'GBU',
           description: "Application minimaliste de suivi d'hydratation et de boisson quotidienne.",
@@ -22,8 +26,8 @@ export default defineConfig(() => {
           background_color: '#FAF6F2',
           display: 'standalone',
           orientation: 'portrait',
-          start_url: '/J-AI-BU/',
-          scope: '/J-AI-BU/',
+          start_url: pwaScope,
+          scope: pwaScope,
           lang: 'fr',
           icons: [
             {
@@ -81,8 +85,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
     ],

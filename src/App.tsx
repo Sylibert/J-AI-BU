@@ -5,7 +5,13 @@
 
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Trophy, Calendar as CalendarIcon } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Trophy,
+  Calendar as CalendarIcon,
+  User,
+} from 'lucide-react';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useHydrationReminder } from './hooks/useHydrationReminder';
@@ -17,9 +23,12 @@ import { FriendsCircleView } from './components/FriendsCircleView';
 import { useSupabaseGroup } from './hooks/useSupabaseGroup';
 import { SupabaseProfileModal } from './components/SupabaseProfileModal';
 import { LevelUpModal } from './components/LevelUpModal';
+import { MonthlyChampionModal } from './components/MonthlyChampionModal';
+import { GroupCalendarModal } from './components/GroupCalendarModal';
 
 const STORAGE_KEY = 'gbu_validated_dates';
 const CELEBRATED_TIERS_KEY = 'gbu_celebrated_tiers';
+const CHAMPION_CELEBRATED_KEY = 'gbu_monthly_champion_celebrated';
 
 declare global {
   interface Window {
@@ -59,6 +68,65 @@ function launchGoldenConfetti(): void {
       origin: { y: 0.58 },
       colors: ['#FFD60A', '#FFF380', '#F59E0B', '#FFFFFF'],
     });
+  }
+}
+
+function launchChampionConfetti(): void {
+  if (typeof window !== 'undefined' && typeof window.confetti === 'function') {
+    const colors = ['#FFD60A', '#FFF380', '#38BDF8', '#FB7185', '#FFFFFF'];
+    window.confetti({
+      particleCount: 90,
+      angle: 60,
+      spread: 65,
+      origin: { x: 0.1, y: 0.65 },
+      colors,
+    });
+    window.confetti({
+      particleCount: 90,
+      angle: 120,
+      spread: 65,
+      origin: { x: 0.9, y: 0.65 },
+      colors,
+    });
+    window.setTimeout(() => {
+      window.confetti?.({
+        particleCount: 70,
+        spread: 100,
+        origin: { y: 0.5 },
+        colors,
+      });
+    }, 280);
+  }
+}
+
+function isLastDayOfMonthKey(dateKey: string): boolean {
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return false;
+  const [year, month, day] = parts;
+  const lastDay = new Date(year, month, 0).getDate();
+  return day === lastDay;
+}
+
+function hasCelebratedChampion(monthKey: string): boolean {
+  try {
+    const raw = localStorage.getItem(CHAMPION_CELEBRATED_KEY);
+    if (!raw) return false;
+    const list = JSON.parse(raw);
+    return Array.isArray(list) && list.includes(monthKey);
+  } catch {
+    return false;
+  }
+}
+
+function markChampionCelebrated(monthKey: string): void {
+  try {
+    const raw = localStorage.getItem(CHAMPION_CELEBRATED_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(list) && !list.includes(monthKey)) {
+      localStorage.setItem(CHAMPION_CELEBRATED_KEY, JSON.stringify([...list, monthKey]));
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -127,6 +195,12 @@ const USE_CUSTOM_BUTTON_IMAGES = false;
 export default function App() {
   const [validatedDates, setValidatedDates] = useState<string[]>(() => loadValidatedDates());
   const [celebratedTierModal, setCelebratedTierModal] = useState<TrophyTier | null>(null);
+  const [isGroupCalendarOpen, setIsGroupCalendarOpen] = useState(false);
+  const [championModal, setChampionModal] = useState<{
+    winners: string[];
+    topCount: number;
+    monthLabel: string;
+  } | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const isCircleRoute =
@@ -208,6 +282,40 @@ export default function App() {
     };
   }, [supabaseGroup]);
 
+  // Célébration automatique le dernier jour de chaque mois : affiche le/la champion(ne) du groupe avec confettis
+  useEffect(() => {
+    if (celebratedTierModal) return;
+    if (!supabaseGroup.hasLoadedGroupData) return;
+    if (!isLastDayOfMonthKey(todayKey)) return;
+
+    const monthKey = todayKey.slice(0, 7); // "YYYY-MM"
+    if (hasCelebratedChampion(monthKey)) return;
+
+    const topCount = supabaseGroup.members.reduce(
+      (max, m) => (m.monthCount > max ? m.monthCount : max),
+      0
+    );
+    if (topCount <= 0) return;
+
+    const winners = supabaseGroup.members
+      .filter((m) => m.monthCount === topCount)
+      .map((m) => m.userName);
+    if (winners.length === 0) return;
+
+    const [yearStr, monthStr] = monthKey.split('-');
+    const monthLabel = `${MONTHS_FR[Math.max(0, Number(monthStr) - 1)]} ${yearStr}`;
+
+    markChampionCelebrated(monthKey);
+    triggerHaptic([25, 45, 25, 45, 50]);
+    launchChampionConfetti();
+    setChampionModal({ winners, topCount, monthLabel });
+  }, [
+    todayKey,
+    supabaseGroup.hasLoadedGroupData,
+    supabaseGroup.members,
+    celebratedTierModal,
+  ]);
+
   const toggleDateValidation = useCallback(
     (dateKey: string) => {
       setValidatedDates((prev) => {
@@ -234,22 +342,22 @@ export default function App() {
   // Mode sombre / clair respectant la préférence système
   const themeState = useTheme();
 
-  // Statistiques sur le mois en cours et l'année en cours
-  const { monthCount, yearCount } = useMemo(() => {
-    const now = new Date();
-    const currentYearPrefix = `${now.getFullYear()}-`;
-    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
-
-    const mCount = validatedDates.filter((d) => d.startsWith(currentMonthPrefix)).length;
-    const yCount = validatedDates.filter((d) => d.startsWith(currentYearPrefix)).length;
-
-    return { monthCount: mCount, yearCount: yCount };
-  }, [validatedDates, todayKey]);
-
-  // Calcul de la grille mensuelle du calendrier
+  // Calcul de la grille mensuelle du calendrier et compteurs du mois/année affichés
   const calendarData = useMemo(() => {
     const year = displayedDate.getFullYear();
     const month = displayedDate.getMonth();
+    const now = new Date();
+    const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
+    const isCurrentYear = year === now.getFullYear();
+
+    const displayedMonthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+    const displayedYearPrefix = `${year}-`;
+    const displayedMonthCount = validatedDates.filter((d) =>
+      d.startsWith(displayedMonthPrefix)
+    ).length;
+    const displayedYearCount = validatedDates.filter((d) =>
+      d.startsWith(displayedYearPrefix)
+    ).length;
 
     // 0 = Dimanche -> converti en Lundi = 0 ... Dimanche = 6
     const firstDayOfMonth = new Date(year, month, 1).getDay();
@@ -270,6 +378,13 @@ export default function App() {
 
     return {
       monthLabel: `${MONTHS_FR[month]} ${year}`,
+      monthName: MONTHS_FR[month],
+      year,
+      daysInMonth,
+      isCurrentMonth,
+      isCurrentYear,
+      displayedMonthCount,
+      displayedYearCount,
       emptyCells,
       dayCells,
     };
@@ -693,28 +808,44 @@ export default function App() {
             aria-hidden={currentView !== 'calendar'}
             className="w-1/3 h-full px-[24px] flex flex-col items-center justify-start pt-[16px]"
           >
-            {/* Double compteur haut */}
-            <div className="flex flex-row justify-center items-center gap-[48px] w-full mb-[24px] py-[18px] px-[24px] bg-[var(--card-bg)] rounded-[24px] shadow-[var(--shadow-card)] border border-[var(--border-subtle)] transition-colors duration-200">
-              <div className="flex flex-col items-center justify-center text-center">
+            {/* Double compteur haut (dynamique selon le mois / année affichés) */}
+            <div className="flex flex-row justify-center items-center gap-[40px] w-full mb-[12px] py-[18px] px-[24px] bg-[var(--card-bg)] rounded-[24px] shadow-[var(--shadow-card)] border border-[var(--border-subtle)] transition-colors duration-200">
+              <div className="flex flex-col items-center justify-center text-center min-w-[92px]">
                 <span className="text-[28px] font-extrabold text-[var(--text-main)] leading-[1.1] mb-[5px] tabular-nums">
-                  {monthCount}
+                  {calendarData.displayedMonthCount}
                 </span>
                 <span className="text-[11px] font-bold tracking-[1px] text-[var(--text-muted)] uppercase whitespace-nowrap">
-                  CE MOIS-CI
+                  {calendarData.isCurrentMonth ? 'CE MOIS-CI' : calendarData.monthName}
                 </span>
               </div>
 
               <div className="w-[1px] h-[32px] bg-[var(--border-subtle)]" />
 
-              <div className="flex flex-col items-center justify-center text-center">
+              <div className="flex flex-col items-center justify-center text-center min-w-[92px]">
                 <span className="text-[28px] font-extrabold text-[var(--text-main)] leading-[1.1] mb-[5px] tabular-nums">
-                  {yearCount}
+                  {calendarData.displayedYearCount}
                 </span>
                 <span className="text-[11px] font-bold tracking-[1px] text-[var(--text-muted)] uppercase whitespace-nowrap">
-                  CETTE ANNÉE
+                  {calendarData.isCurrentYear ? 'CETTE ANNÉE' : `EN ${calendarData.year}`}
                 </span>
               </div>
             </div>
+
+            {/* Petit bonhomme entre le chiffrage et le calendrier : ouvre les calendriers du groupe */}
+            <button
+              type="button"
+              onClick={() => {
+                if (Math.abs(dragOffsetPx) > 10) return;
+                triggerHaptic(10);
+                void supabaseGroup.refreshGroupData();
+                setIsGroupCalendarOpen(true);
+              }}
+              aria-label="Voir les calendriers des membres du groupe"
+              title="Calendriers du groupe"
+              className="spring-icon-btn w-[36px] h-[36px] mb-[12px] rounded-full bg-[var(--card-bg)] hover:bg-[var(--btn-hover)] border border-[var(--border-subtle)] shadow-[var(--shadow-btn)] text-[var(--text-main)] flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <User className="w-[17px] h-[17px] stroke-[2.3]" />
+            </button>
 
             {/* Grille du calendrier */}
             <div className="w-full bg-[var(--card-bg)] rounded-[28px] py-[22px] px-[18px] shadow-[var(--shadow-calendar)] border border-[var(--border-subtle)] transition-colors duration-200">
@@ -728,9 +859,17 @@ export default function App() {
                   <ChevronLeft className="w-[18px] h-[18px] stroke-[2.5]" />
                 </button>
 
-                <span className="text-[15px] font-extrabold uppercase tracking-[0.6px] text-[var(--text-main)] whitespace-nowrap">
-                  {calendarData.monthLabel}
-                </span>
+                <div className="flex flex-col items-center justify-center text-center">
+                  <span className="text-[15px] font-extrabold uppercase tracking-[0.6px] text-[var(--text-main)] whitespace-nowrap leading-tight">
+                    {calendarData.monthLabel}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
+                    <span className="w-2 h-2 rounded-full bg-[#FFD60A] shrink-0" />
+                    <span>
+                      {calendarData.displayedMonthCount} jour{calendarData.displayedMonthCount > 1 ? 's' : ''} / {calendarData.daysInMonth}
+                    </span>
+                  </span>
+                </div>
 
                 <button
                   type="button"
@@ -853,6 +992,22 @@ export default function App() {
         </span>
       </footer>
 
+      <GroupCalendarModal
+        isOpen={isGroupCalendarOpen}
+        onClose={() => setIsGroupCalendarOpen(false)}
+        members={supabaseGroup.members}
+        groupId={supabaseGroup.groupId}
+        initialDisplayedDate={displayedDate}
+        todayKey={todayKey}
+        onOpenProfileModal={() => supabaseGroup.setIsModalOpen(true)}
+        onTriggerHaptic={triggerHaptic}
+      />
+      <MonthlyChampionModal
+        winners={championModal?.winners || []}
+        topCount={championModal?.topCount || 0}
+        monthLabel={championModal?.monthLabel || ''}
+        onClose={() => setChampionModal(null)}
+      />
       <LevelUpModal
         tier={celebratedTierModal}
         onClose={() => setCelebratedTierModal(null)}

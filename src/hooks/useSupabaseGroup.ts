@@ -40,6 +40,7 @@ export interface UseSupabaseGroupReturn {
   isModalOpen: boolean;
   setIsModalOpen: (open: boolean) => void;
   isLoadingGroup: boolean;
+  hasLoadedGroupData: boolean;
   syncError: string | null;
   members: GroupMemberStat[];
   saveProfileAndGroup: (newName: string, newGroup: string) => Promise<void>;
@@ -73,6 +74,7 @@ export function useSupabaseGroup(
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isLoadingGroup, setIsLoadingGroup] = useState<boolean>(false);
+  const [hasLoadedGroupData, setHasLoadedGroupData] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [groupLogs, setGroupLogs] = useState<DrinkLogRow[]>([]);
   const initialSyncDoneRef = useRef<string>('');
@@ -108,6 +110,7 @@ export function useSupabaseGroup(
     const cleanName = userName.trim();
     if (!cleanGroup) {
       setGroupLogs([]);
+      setHasLoadedGroupData(true);
       return;
     }
 
@@ -201,6 +204,7 @@ export function useSupabaseGroup(
       setSyncError(msg);
     } finally {
       setIsLoadingGroup(false);
+      setHasLoadedGroupData(true);
     }
   }, [groupId, userName, validatedDates, setValidatedDates]);
 
@@ -374,11 +378,13 @@ export function useSupabaseGroup(
       const monthCount = allDates.filter((d) => d.startsWith(currentMonthPrefix)).length;
       const isCurrentUser = Boolean(cleanMyName && key === cleanMyName.toLowerCase());
 
+      const sortedDates = Array.from(entry.dates).sort();
       list.push({
         userName: entry.displayName,
         hasValidatedToday,
         monthCount,
         isCurrentUser,
+        loggedDates: sortedDates,
       });
     }
 
@@ -397,6 +403,7 @@ export function useSupabaseGroup(
     isModalOpen,
     setIsModalOpen,
     isLoadingGroup,
+    hasLoadedGroupData,
     syncError,
     members,
     saveProfileAndGroup,
