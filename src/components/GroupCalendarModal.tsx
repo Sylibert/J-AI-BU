@@ -109,6 +109,7 @@ export function GroupCalendarModal({
   const memberCalendar = useMemo(() => {
     const year = modalDate.getFullYear();
     const month = modalDate.getMonth();
+    const isJanuary = month === 0;
     const firstDayOfMonth = new Date(year, month, 1).getDay();
     const startOffset = (firstDayOfMonth + 6) % 7;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -124,13 +125,20 @@ export function GroupCalendarModal({
         dayNumber,
         dateKey,
         isToday: dateKey === todayKey,
+        isPastOrToday: dateKey <= todayKey,
         isValidated: loggedSet.has(dateKey),
       };
     });
 
+    const soberDaysCount = dayCells.filter(
+      (c) => c.isPastOrToday && !c.isValidated
+    ).length;
+
     return {
       monthLabel: `${MONTHS_FR[month]} ${year}`,
+      isJanuary,
       daysInMonth,
+      soberDaysCount,
       emptyCells,
       dayCells,
     };
@@ -243,21 +251,28 @@ export function GroupCalendarModal({
                 <span className="text-[13.5px] font-extrabold uppercase tracking-[0.6px]">
                   {memberCalendar.monthLabel}
                 </span>
-                <span
-                  className="inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums"
-                  style={{
-                    backgroundColor: selectedMember.color.soft,
-                    color: 'var(--text-main)',
-                  }}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: selectedMember.color.bg }}
-                  />
-                  {selectedMember.displayedMonthCount} jour
-                  {selectedMember.displayedMonthCount > 1 ? 's' : ''} /{' '}
-                  {memberCalendar.daysInMonth}
-                </span>
+                {memberCalendar.isJanuary ? (
+                  <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold tabular-nums">
+                    <span className="text-red-600 dark:text-red-400">
+                      {selectedMember.displayedMonthCount} j bus
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      {memberCalendar.soberDaysCount} j sobre
+                      {memberCalendar.soberDaysCount > 1 ? 's' : ''}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: selectedMember.color.bg }}
+                    />
+                    {selectedMember.displayedMonthCount} jour
+                    {selectedMember.displayedMonthCount > 1 ? 's' : ''} /{' '}
+                    {memberCalendar.daysInMonth}
+                  </span>
+                )}
               </div>
 
               <button
@@ -297,34 +312,60 @@ export function GroupCalendarModal({
               ))}
 
               {memberCalendar.dayCells.map(
-                ({ dayNumber, dateKey, isToday, isValidated }) => (
-                  <div
-                    key={dateKey}
-                    aria-label={`${dayNumber} ${memberCalendar.monthLabel}${
-                      isValidated ? ' (validé)' : ''
-                    }`}
-                    style={
-                      isValidated
-                        ? {
-                            backgroundColor: selectedMember.color.bg,
-                            color: selectedMember.color.text,
-                            boxShadow: isToday
-                              ? `inset 0 0 0 2px #111111, 0 3px 10px ${selectedMember.color.glow}`
-                              : `0 3px 10px ${selectedMember.color.glow}`,
-                          }
-                        : undefined
-                    }
-                    className={`w-[36px] h-[36px] rounded-full flex items-center justify-center text-[13px] tabular-nums transition-all ${
-                      isValidated
-                        ? 'font-extrabold'
-                        : isToday
-                        ? 'font-bold text-[var(--text-main)] shadow-[inset_0_0_0_1.6px_var(--text-main)]'
-                        : 'font-semibold text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {dayNumber}
-                  </div>
-                )
+                ({ dayNumber, dateKey, isToday, isPastOrToday, isValidated }) => {
+                  if (memberCalendar.isJanuary) {
+                    return (
+                      <div
+                        key={dateKey}
+                        aria-label={`${dayNumber} ${memberCalendar.monthLabel}${
+                          isValidated ? ' (bu)' : ' (sans alcool)'
+                        }`}
+                        className={`w-[36px] h-[36px] rounded-full flex items-center justify-center text-[13px] tabular-nums transition-all ${
+                          isValidated
+                            ? isToday
+                              ? 'bg-[#DC2626] text-white font-extrabold shadow-[inset_0_0_0_2px_#FFFFFF,0_3px_10px_rgba(220,38,38,0.4)]'
+                              : 'bg-[#DC2626] text-white font-extrabold shadow-[0_3px_10px_rgba(220,38,38,0.35)]'
+                            : isPastOrToday
+                            ? isToday
+                              ? 'bg-[#16A34A] text-white font-extrabold shadow-[inset_0_0_0_2px_#FFFFFF,0_3px_10px_rgba(22,163,74,0.35)]'
+                              : 'bg-[#16A34A] text-white font-extrabold shadow-[0_3px_10px_rgba(22,163,74,0.3)]'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+                        }`}
+                      >
+                        {dayNumber}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={dateKey}
+                      aria-label={`${dayNumber} ${memberCalendar.monthLabel}${
+                        isValidated ? ' (validé)' : ''
+                      }`}
+                      style={
+                        isValidated
+                          ? {
+                              backgroundColor: selectedMember.color.bg,
+                              color: selectedMember.color.text,
+                              boxShadow: isToday
+                                ? `inset 0 0 0 2px #111111, 0 3px 10px ${selectedMember.color.glow}`
+                                : `0 3px 10px ${selectedMember.color.glow}`,
+                            }
+                          : undefined
+                      }
+                      className={`w-[36px] h-[36px] rounded-full flex items-center justify-center text-[13px] tabular-nums transition-all ${
+                        isValidated
+                          ? 'font-extrabold'
+                          : isToday
+                          ? 'font-bold text-[var(--text-main)] shadow-[inset_0_0_0_1.6px_var(--text-main)]'
+                          : 'font-semibold text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {dayNumber}
+                    </div>
+                  );
+                }
               )}
             </div>
           </div>

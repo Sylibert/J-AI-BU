@@ -5,6 +5,7 @@ interface MonthlyChampionModalProps {
   winners: string[];
   topCount: number;
   monthLabel: string;
+  isJanuaryInverted?: boolean;
   onClose: () => void;
 }
 
@@ -12,6 +13,7 @@ export function MonthlyChampionModal({
   winners,
   topCount,
   monthLabel,
+  isJanuaryInverted = false,
   onClose,
 }: MonthlyChampionModalProps) {
   const [isVisible, setIsVisible] = useState(false);
@@ -73,12 +75,23 @@ export function MonthlyChampionModal({
           <div
             className="absolute w-28 h-28 rounded-full blur-2xl animate-pulse pointer-events-none"
             style={{
-              background:
-                'radial-gradient(circle, rgba(255,214,10,0.6) 0%, rgba(255,214,10,0) 72%)',
+              background: isJanuaryInverted
+                ? 'radial-gradient(circle, rgba(22,163,74,0.6) 0%, rgba(22,163,74,0) 72%)'
+                : 'radial-gradient(circle, rgba(255,214,10,0.6) 0%, rgba(255,214,10,0) 72%)',
             }}
           />
-          <div className="relative w-20 h-20 rounded-[24px] bg-gradient-to-br from-[#FFE55C] via-[#FFD60A] to-[#D99B00] flex items-center justify-center shadow-[0_0_32px_rgba(255,214,10,0.45)] ring-2 ring-[#FFD60A]/60 animate-bounce">
-            <Crown className="w-10 h-10 text-[#111111] stroke-[2.3]" />
+          <div
+            className={`relative w-20 h-20 rounded-[24px] flex items-center justify-center animate-bounce ${
+              isJanuaryInverted
+                ? 'bg-gradient-to-br from-[#4ADE80] via-[#16A34A] to-[#15803D] shadow-[0_0_32px_rgba(22,163,74,0.45)] ring-2 ring-emerald-400/60'
+                : 'bg-gradient-to-br from-[#FFE55C] via-[#FFD60A] to-[#D99B00] shadow-[0_0_32px_rgba(255,214,10,0.45)] ring-2 ring-[#FFD60A]/60'
+            }`}
+          >
+            <Crown
+              className={`w-10 h-10 stroke-[2.3] ${
+                isJanuaryInverted ? 'text-white' : 'text-[#111111]'
+              }`}
+            />
           </div>
         </div>
 
@@ -86,15 +99,30 @@ export function MonthlyChampionModal({
           id="champion-modal-title"
           className="text-[11px] font-extrabold uppercase tracking-[1.8px] text-white/75 mb-1.5"
         >
-          {isTie ? 'CHAMPIONS DE' : 'CHAMPION DE'} {monthLabel}
+          {isJanuaryInverted
+            ? isTie
+              ? 'CHAMPIONS SOBRES DE'
+              : 'CHAMPION SOBRE DE'
+            : isTie
+            ? 'CHAMPIONS DE'
+            : 'CHAMPION DE'}{' '}
+          {monthLabel}
         </span>
 
-        <h2 className="text-[26px] font-extrabold text-[#FFD60A] leading-tight mb-2 break-words max-w-full">
+        <h2
+          className={`text-[26px] font-extrabold leading-tight mb-2 break-words max-w-full ${
+            isJanuaryInverted ? 'text-emerald-400' : 'text-[#FFD60A]'
+          }`}
+        >
           {formattedWinners}
         </h2>
 
         <p className="text-[13.5px] font-semibold text-white/75 leading-relaxed mb-6 px-2">
-          {isTie
+          {isJanuaryInverted
+            ? isTie
+              ? `Égalité avec ${topCount} jour${topCount > 1 ? 's' : ''} sans alcool ce mois-ci !`
+              : `En tête du défi janvier avec ${topCount} jour${topCount > 1 ? 's' : ''} sans alcool !`
+            : isTie
             ? `Égalité avec ${topCount} jour${topCount > 1 ? 's' : ''} validé${topCount > 1 ? 's' : ''} ce mois-ci !`
             : `En tête du groupe avec ${topCount} jour${topCount > 1 ? 's' : ''} validé${topCount > 1 ? 's' : ''} ce mois-ci !`}
         </p>
@@ -102,7 +130,11 @@ export function MonthlyChampionModal({
         <button
           type="button"
           onClick={handleClose}
-          className="w-full h-[48px] rounded-[16px] bg-[#FFD60A] hover:bg-[#FFE033] active:scale-[0.97] text-[#111111] text-[15px] font-extrabold tracking-wide shadow-[0_8px_24px_rgba(255,214,10,0.35)] transition-all cursor-pointer"
+          className={`w-full h-[48px] rounded-[16px] active:scale-[0.97] text-[15px] font-extrabold tracking-wide transition-all cursor-pointer ${
+            isJanuaryInverted
+              ? 'bg-[#16A34A] hover:bg-[#22C55E] text-white shadow-[0_8px_24px_rgba(22,163,74,0.35)]'
+              : 'bg-[#FFD60A] hover:bg-[#FFE033] text-[#111111] shadow-[0_8px_24px_rgba(255,214,10,0.35)]'
+          }`}
         >
           Bravo !
         </button>

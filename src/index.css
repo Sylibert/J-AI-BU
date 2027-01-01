@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --bg-color: #FAF6F2;
@@ -171,3 +172,79 @@ body,
 .spring-day-cell:active {
   transform: scale(0.84);
 }
+
+/* Animations Mode Janvier (mode coupable rouge) */
+@keyframes guilt-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  15% {
+    transform: translate3d(-10px, 0, 0) scale(0.95);
+  }
+  30% {
+    transform: translate3d(9px, 0, 0) scale(1.03);
+  }
+  45% {
+    transform: translate3d(-7px, 0, 0) scale(0.98);
+  }
+  60% {
+    transform: translate3d(6px, 0, 0) scale(1.01);
+  }
+  75% {
+    transform: translate3d(-3px, 0, 0) scale(1);
+  }
+}
+
+@keyframes guilt-vignette-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes guilt-card-shake {
+  0% {
+    transform: scale(0.86) translate3d(0, 8px, 0);
+  }
+  35% {
+    transform: scale(1.02) translate3d(-6px, 0, 0);
+  }
+  55% {
+    transform: scale(1) translate3d(5px, 0, 0);
+  }
+  75% {
+    transform: scale(1) translate3d(-3px, 0, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.main-btn-modern.animating-guilt {
+  animation: guilt-shake 0.56s cubic-bezier(0.36, 0.07, 0.19, 0.97) forwards;
+}
+
+.guilt-flash-overlay {
+  animation: guilt-vignette-flash 0.85s ease-out forwards;
+}
+
+.guilt-modal-card {
+  animation: guilt-card-shake 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-btn-modern.animating-guilt,
+  .guilt-flash-overlay,
+  .guilt-modal-card {
+    animation: none;
+  }
+}
+

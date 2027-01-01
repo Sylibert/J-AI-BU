@@ -25,6 +25,11 @@ import { SupabaseProfileModal } from './components/SupabaseProfileModal';
 import { LevelUpModal } from './components/LevelUpModal';
 import { MonthlyChampionModal } from './components/MonthlyChampionModal';
 import { GroupCalendarModal } from './components/GroupCalendarModal';
+import {
+  JanuaryGuiltModal,
+  JANUARY_GUILT_MESSAGES,
+  GuiltMessage,
+} from './components/JanuaryGuiltModal';
 
 const STORAGE_KEY = 'gbu_validated_dates';
 const CELEBRATED_TIERS_KEY = 'gbu_celebrated_tiers';
@@ -200,7 +205,15 @@ export default function App() {
     winners: string[];
     topCount: number;
     monthLabel: string;
+    isJanuaryInverted: boolean;
   } | null>(null);
+  const [guiltModalState, setGuiltModalState] = useState<{
+    message: GuiltMessage;
+    januaryDrinkCount: number;
+  } | null>(null);
+  const [guiltFlashTrigger, setGuiltFlashTrigger] = useState<number>(0);
+  const [isGuiltShaking, setIsGuiltShaking] = useState<boolean>(false);
+  const guiltMessageIndexRef = useRef<number>(-1);
   const location = useLocation();
   const navigate = useNavigate();
   const isCircleRoute =
@@ -284,36 +297,58 @@ export default function App() {
 
   // Célébration automatique le dernier jour de chaque mois : affiche le/la champion(ne) du groupe avec confettis
   useEffect(() => {
-    if (celebratedTierModal) return;
+    if (celebratedTierModal || guiltModalState) return;
     if (!supabaseGroup.hasLoadedGroupData) return;
     if (!isLastDayOfMonthKey(todayKey)) return;
 
     const monthKey = todayKey.slice(0, 7); // "YYYY-MM"
     if (hasCelebratedChampion(monthKey)) return;
 
-    const topCount = supabaseGroup.members.reduce(
-      (max, m) => (m.monthCount > max ? m.monthCount : max),
-      0
-    );
-    if (topCount <= 0) return;
-
-    const winners = supabaseGroup.members
-      .filter((m) => m.monthCount === topCount)
-      .map((m) => m.userName);
-    if (winners.length === 0) return;
-
     const [yearStr, monthStr] = monthKey.split('-');
+    const isJanuaryInverted = monthStr === '01';
     const monthLabel = `${MONTHS_FR[Math.max(0, Number(monthStr) - 1)]} ${yearStr}`;
+
+    let winners: string[] = [];
+    let topCount = 0;
+
+    if (isJanuaryInverted) {
+      if (supabaseGroup.members.length === 0) return;
+      const daysInJan = 31;
+      const scored = supabaseGroup.members.map((m) => ({
+        userName: m.userName,
+        soberCount: Math.max(0, daysInJan - m.monthCount),
+      }));
+      topCount = scored.reduce(
+        (max, m) => (m.soberCount > max ? m.soberCount : max),
+        0
+      );
+      if (topCount <= 0) return;
+      winners = scored
+        .filter((m) => m.soberCount === topCount)
+        .map((m) => m.userName);
+    } else {
+      topCount = supabaseGroup.members.reduce(
+        (max, m) => (m.monthCount > max ? m.monthCount : max),
+        0
+      );
+      if (topCount <= 0) return;
+      winners = supabaseGroup.members
+        .filter((m) => m.monthCount === topCount)
+        .map((m) => m.userName);
+    }
+
+    if (winners.length === 0) return;
 
     markChampionCelebrated(monthKey);
     triggerHaptic([25, 45, 25, 45, 50]);
     launchChampionConfetti();
-    setChampionModal({ winners, topCount, monthLabel });
+    setChampionModal({ winners, topCount, monthLabel, isJanuaryInverted });
   }, [
     todayKey,
     supabaseGroup.hasLoadedGroupData,
     supabaseGroup.members,
     celebratedTierModal,
+    guiltModalState,
   ]);
 
   const toggleDateValidation = useCallback(
@@ -336,6 +371,11 @@ export default function App() {
     [validatedDates, todayKey]
   );
 
+  const isTodayJanuary = useMemo(
+    () => todayKey.slice(5, 7) === '01',
+    [todayKey]
+  );
+
   // Gestion des rappels d'hydratation après 20h via Service Worker
   const reminder = useHydrationReminder({ isTodayValidated, todayKey });
 
@@ -346,6 +386,7 @@ export default function App() {
   const calendarData = useMemo(() => {
     const year = displayedDate.getFullYear();
     const month = displayedDate.getMonth();
+    const isJanuary = month === 0;
     const now = new Date();
     const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
     const isCurrentYear = year === now.getFullYear();
@@ -372,19 +413,26 @@ export default function App() {
         dayNumber,
         dateKey,
         isToday: dateKey === todayKey,
+        isPastOrToday: dateKey <= todayKey,
         isValidated: validatedDates.includes(dateKey),
       };
     });
+
+    const soberDaysCount = dayCells.filter(
+      (c) => c.isPastOrToday && !c.isValidated
+    ).length;
 
     return {
       monthLabel: `${MONTHS_FR[month]} ${year}`,
       monthName: MONTHS_FR[month],
       year,
+      isJanuary,
       daysInMonth,
       isCurrentMonth,
       isCurrentYear,
       displayedMonthCount,
       displayedYearCount,
+      soberDaysCount,
       emptyCells,
       dayCells,
     };
@@ -396,13 +444,45 @@ export default function App() {
 
     const currentTodayKey = getTodayKey();
     const wasAlreadyValidated = validatedDates.includes(currentTodayKey);
+    const isJanToday = currentTodayKey.slice(5, 7) === '01';
 
     setAnimTrigger((prev) => prev + 1);
+
+    // Mode Janvier inversé : quand on valide une consommation, animation rouge coupable + effets néfastes
+    if (isJanToday && !wasAlreadyValidated) {
+      const monthPrefix = currentTodayKey.slice(0, 8); // "YYYY-MM-"
+      const nextMonthCount =
+        validatedDates.filter((d) => d.startsWith(monthPrefix)).length + 1;
+
+      triggerHaptic([60, 40, 60, 40, 90]);
+      setIsGuiltShaking(true);
+      setGuiltFlashTrigger((prev) => prev + 1);
+      window.setTimeout(() => setIsGuiltShaking(false), 580);
+
+      // Choisir une phrase culpabilisante différente de la précédente
+      let nextIdx = Math.floor(Math.random() * JANUARY_GUILT_MESSAGES.length);
+      if (nextIdx === guiltMessageIndexRef.current) {
+        nextIdx = (nextIdx + 1) % JANUARY_GUILT_MESSAGES.length;
+      }
+      guiltMessageIndexRef.current = nextIdx;
+      const chosenMessage = JANUARY_GUILT_MESSAGES[nextIdx];
+
+      window.setTimeout(() => {
+        setGuiltModalState({
+          message: chosenMessage,
+          januaryDrinkCount: nextMonthCount,
+        });
+      }, 240);
+
+      toggleDateValidation(currentTodayKey);
+      return;
+    }
+
     setIsPopAnimating(true);
     window.setTimeout(() => setIsPopAnimating(false), 540);
 
-    // Si l'action valide aujourd'hui, vérifier si un palier mensuel (5, 12, 20, 28) est franchi
-    if (!wasAlreadyValidated) {
+    // Hors janvier : si l'action valide aujourd'hui, vérifier si un palier mensuel (5, 12, 20, 28) est franchi
+    if (!wasAlreadyValidated && !isJanToday) {
       const monthPrefix = currentTodayKey.slice(0, 8); // "YYYY-MM-"
       const nextMonthCount =
         validatedDates.filter((d) => d.startsWith(monthPrefix)).length + 1;
@@ -699,21 +779,43 @@ export default function App() {
             aria-hidden={currentView !== 'tracker'}
             className="w-1/3 h-full px-[24px] flex flex-col items-center justify-center relative"
           >
+            {isTodayJanuary && (
+              <p
+                className={`mb-7 text-[12px] font-bold tracking-[0.4px] text-center transition-colors duration-300 ${
+                  isTodayValidated
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {isTodayValidated
+                  ? "Mode Janvier · Écart noté aujourd'hui"
+                  : "Mode Janvier · Sobre aujourd'hui"}
+              </p>
+            )}
+
             <div className="relative flex items-center justify-center">
               {/* Ondes de choc radiales au clic */}
               {animTrigger > 0 && (
                 <React.Fragment key={animTrigger}>
                   <span
                     className={`ripple-wave-1 pointer-events-none absolute inset-0 rounded-full ${
-                      isTodayValidated
+                      isTodayJanuary && isTodayValidated
+                        ? 'border-[3px] border-red-600/80 bg-red-600/20'
+                        : isTodayValidated
                         ? 'border-[3px] border-[#2D1810]/55 bg-[#2D1810]/12'
+                        : isTodayJanuary
+                        ? 'border-[3px] border-emerald-500/65 bg-emerald-500/15'
                         : 'border-[3px] border-[#FFD60A]/65 bg-[#FFD60A]/15'
                     }`}
                   />
                   <span
                     className={`ripple-wave-2 pointer-events-none absolute inset-0 rounded-full ${
-                      isTodayValidated
+                      isTodayJanuary && isTodayValidated
+                        ? 'border-[2px] border-red-500/55'
+                        : isTodayValidated
                         ? 'border-[2px] border-[#2D1810]/35'
+                        : isTodayJanuary
+                        ? 'border-[2px] border-emerald-500/45'
                         : 'border-[2px] border-[#FFD60A]/45'
                     }`}
                   />
@@ -733,12 +835,14 @@ export default function App() {
                     : "Valider j'ai bu aujourd'hui"
                 }
                 className={`main-btn-modern relative z-10 w-[272px] h-[272px] rounded-full flex flex-col items-center justify-center p-[12px] cursor-pointer outline-none overflow-hidden ${
-                  isPopAnimating ? 'animating-pop' : ''
+                  isGuiltShaking ? 'animating-guilt' : isPopAnimating ? 'animating-pop' : ''
                 } ${
                   isPressingButton ? 'scale-[0.92]' : ''
                 } ${
                   isTodayValidated
-                    ? 'bg-[#2D1810] text-white shadow-[0_22px_48px_-10px_rgba(45,24,16,0.55),0_6px_16px_rgba(0,0,0,0.12),inset_0_0_0_4px_rgba(255,255,255,0.14)]'
+                    ? isTodayJanuary
+                      ? 'bg-[#B91C1C] text-white shadow-[0_22px_50px_-10px_rgba(220,38,38,0.6),0_6px_16px_rgba(0,0,0,0.16),inset_0_0_0_4px_rgba(255,255,255,0.18)]'
+                      : 'bg-[#2D1810] text-white shadow-[0_22px_48px_-10px_rgba(45,24,16,0.55),0_6px_16px_rgba(0,0,0,0.12),inset_0_0_0_4px_rgba(255,255,255,0.14)]'
                     : 'bg-[#FFD60A] text-[#111111] shadow-[0_20px_40px_-12px_rgba(255,214,10,0.45),0_4px_12px_rgba(0,0,0,0.03)]'
                 }`}
               >
@@ -811,22 +915,44 @@ export default function App() {
             {/* Double compteur haut (dynamique selon le mois / année affichés) */}
             <div className="flex flex-row justify-center items-center gap-[40px] w-full mb-[12px] py-[18px] px-[24px] bg-[var(--card-bg)] rounded-[24px] shadow-[var(--shadow-card)] border border-[var(--border-subtle)] transition-colors duration-200">
               <div className="flex flex-col items-center justify-center text-center min-w-[92px]">
-                <span className="text-[28px] font-extrabold text-[var(--text-main)] leading-[1.1] mb-[5px] tabular-nums">
+                <span
+                  className={`text-[28px] font-extrabold leading-[1.1] mb-[5px] tabular-nums ${
+                    calendarData.isJanuary
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-[var(--text-main)]'
+                  }`}
+                >
                   {calendarData.displayedMonthCount}
                 </span>
                 <span className="text-[11px] font-bold tracking-[1px] text-[var(--text-muted)] uppercase whitespace-nowrap">
-                  {calendarData.isCurrentMonth ? 'CE MOIS-CI' : calendarData.monthName}
+                  {calendarData.isJanuary
+                    ? 'BUS · JANVIER'
+                    : calendarData.isCurrentMonth
+                    ? 'CE MOIS-CI'
+                    : calendarData.monthName}
                 </span>
               </div>
 
               <div className="w-[1px] h-[32px] bg-[var(--border-subtle)]" />
 
               <div className="flex flex-col items-center justify-center text-center min-w-[92px]">
-                <span className="text-[28px] font-extrabold text-[var(--text-main)] leading-[1.1] mb-[5px] tabular-nums">
-                  {calendarData.displayedYearCount}
+                <span
+                  className={`text-[28px] font-extrabold leading-[1.1] mb-[5px] tabular-nums ${
+                    calendarData.isJanuary
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[var(--text-main)]'
+                  }`}
+                >
+                  {calendarData.isJanuary
+                    ? calendarData.soberDaysCount
+                    : calendarData.displayedYearCount}
                 </span>
                 <span className="text-[11px] font-bold tracking-[1px] text-[var(--text-muted)] uppercase whitespace-nowrap">
-                  {calendarData.isCurrentYear ? 'CETTE ANNÉE' : `EN ${calendarData.year}`}
+                  {calendarData.isJanuary
+                    ? 'JOURS SOBRES'
+                    : calendarData.isCurrentYear
+                    ? 'CETTE ANNÉE'
+                    : `EN ${calendarData.year}`}
                 </span>
               </div>
             </div>
@@ -863,12 +989,25 @@ export default function App() {
                   <span className="text-[15px] font-extrabold uppercase tracking-[0.6px] text-[var(--text-main)] whitespace-nowrap leading-tight">
                     {calendarData.monthLabel}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
-                    <span className="w-2 h-2 rounded-full bg-[#FFD60A] shrink-0" />
-                    <span>
-                      {calendarData.displayedMonthCount} jour{calendarData.displayedMonthCount > 1 ? 's' : ''} / {calendarData.daysInMonth}
+                  {calendarData.isJanuary ? (
+                    <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold tabular-nums">
+                      <span className="text-red-600 dark:text-red-400">
+                        {calendarData.displayedMonthCount} bus
+                      </span>
+                      <span className="text-[var(--text-muted)]">·</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {calendarData.soberDaysCount} sobre
+                        {calendarData.soberDaysCount > 1 ? 's' : ''}
+                      </span>
                     </span>
-                  </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 mt-1 text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
+                      <span className="w-2 h-2 rounded-full bg-[#FFD60A] shrink-0" />
+                      <span>
+                        {calendarData.displayedMonthCount} jour{calendarData.displayedMonthCount > 1 ? 's' : ''} / {calendarData.daysInMonth}
+                      </span>
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -902,28 +1041,46 @@ export default function App() {
                   />
                 ))}
 
-                {calendarData.dayCells.map(({ dayNumber, dateKey, isToday, isValidated }) => (
-                  <button
-                    key={dateKey}
-                    type="button"
-                    onClick={() => handleDayClick(dateKey)}
-                    aria-label={`${dayNumber} ${calendarData.monthLabel}${
-                      isValidated ? ' (validé)' : ''
-                    }`}
-                    aria-pressed={isValidated}
-                    className={`spring-day-cell w-[38px] h-[38px] rounded-full flex items-center justify-center text-[14px] tabular-nums cursor-pointer relative outline-none ${
-                      isValidated
-                        ? isToday
-                          ? 'bg-[#FFD60A] text-[#111111] font-extrabold shadow-[inset_0_0_0_2px_#111111,0_3px_10px_rgba(255,214,10,0.35)]'
-                          : 'bg-[#FFD60A] text-[#111111] font-extrabold shadow-[0_3px_10px_rgba(255,214,10,0.35)]'
-                        : isToday
-                        ? 'font-bold text-[var(--text-main)] shadow-[inset_0_0_0_1.8px_var(--text-main)]'
-                        : 'font-bold text-[var(--text-main)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    {dayNumber}
-                  </button>
-                ))}
+                {calendarData.dayCells.map(
+                  ({ dayNumber, dateKey, isToday, isPastOrToday, isValidated }) => (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      onClick={() => handleDayClick(dateKey)}
+                      aria-label={`${dayNumber} ${calendarData.monthLabel}${
+                        calendarData.isJanuary
+                          ? isValidated
+                            ? ' (bu)'
+                            : ' (sans alcool)'
+                          : isValidated
+                          ? ' (validé)'
+                          : ''
+                      }`}
+                      aria-pressed={isValidated}
+                      className={`spring-day-cell w-[38px] h-[38px] rounded-full flex items-center justify-center text-[14px] tabular-nums cursor-pointer relative outline-none ${
+                        calendarData.isJanuary
+                          ? isValidated
+                            ? isToday
+                              ? 'bg-[#DC2626] text-white font-extrabold shadow-[inset_0_0_0_2px_#FFFFFF,0_3px_10px_rgba(220,38,38,0.45)]'
+                              : 'bg-[#DC2626] text-white font-extrabold shadow-[0_3px_10px_rgba(220,38,38,0.4)]'
+                            : isPastOrToday
+                            ? isToday
+                              ? 'bg-[#16A34A] text-white font-extrabold shadow-[inset_0_0_0_2px_#FFFFFF,0_3px_10px_rgba(22,163,74,0.4)]'
+                              : 'bg-[#16A34A] text-white font-extrabold shadow-[0_3px_10px_rgba(22,163,74,0.35)]'
+                            : 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-500/28'
+                          : isValidated
+                          ? isToday
+                            ? 'bg-[#FFD60A] text-[#111111] font-extrabold shadow-[inset_0_0_0_2px_#111111,0_3px_10px_rgba(255,214,10,0.35)]'
+                            : 'bg-[#FFD60A] text-[#111111] font-extrabold shadow-[0_3px_10px_rgba(255,214,10,0.35)]'
+                          : isToday
+                          ? 'font-bold text-[var(--text-main)] shadow-[inset_0_0_0_1.8px_var(--text-main)]'
+                          : 'font-bold text-[var(--text-main)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {dayNumber}
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
@@ -992,6 +1149,32 @@ export default function App() {
         </span>
       </footer>
 
+      {/* Flash rouge coupable sur tout l'écran en janvier */}
+      {guiltFlashTrigger > 0 && (
+        <div
+          key={guiltFlashTrigger}
+          aria-hidden="true"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(220,38,38,0.08) 25%, rgba(220,38,38,0.48) 100%)',
+          }}
+          className="guilt-flash-overlay pointer-events-none fixed inset-0 z-40"
+        />
+      )}
+
+      <JanuaryGuiltModal
+        message={guiltModalState?.message || null}
+        januaryDrinkCount={guiltModalState?.januaryDrinkCount || 1}
+        onConfirmKeep={() => setGuiltModalState(null)}
+        onCancelDrink={() => {
+          setGuiltModalState(null);
+          const currentTodayKey = getTodayKey();
+          if (validatedDates.includes(currentTodayKey)) {
+            triggerHaptic(10);
+            toggleDateValidation(currentTodayKey);
+          }
+        }}
+      />
       <GroupCalendarModal
         isOpen={isGroupCalendarOpen}
         onClose={() => setIsGroupCalendarOpen(false)}
@@ -1006,6 +1189,7 @@ export default function App() {
         winners={championModal?.winners || []}
         topCount={championModal?.topCount || 0}
         monthLabel={championModal?.monthLabel || ''}
+        isJanuaryInverted={championModal?.isJanuaryInverted}
         onClose={() => setChampionModal(null)}
       />
       <LevelUpModal
