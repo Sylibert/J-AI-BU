@@ -1,15 +1,18 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Users,
   Copy,
   Check,
   RefreshCw,
-  ChevronDown,
   UserPlus,
   Settings2,
 } from 'lucide-react';
 import { UseSupabaseGroupReturn } from '../hooks/useSupabaseGroup';
-import { getHighestUnlockedTier, TrophyTier } from './TrophiesView';
+import {
+  getHighestUnlockedTier,
+  getJanuarySoberStats,
+  TrophyTier,
+} from './TrophiesView';
 
 const MONTHS_FR = [
   'Janvier',
@@ -27,15 +30,21 @@ const MONTHS_FR = [
 ];
 
 /**
- * Insigne SVG d'étoile/médaille stylisé avec reflets métalliques selon le rang mensuel du membre :
+ * Insigne SVG d'étoile stylisé avec reflets métalliques selon le rang mensuel du membre :
  * - Moins de 5 jours : Aucun badge
- * - 5 à 11 jours : Bronze (L'Éclaireur) — reflets cuivrés / marron doré
- * - 12 à 19 jours : Argent (Le Baroudeur) — gris métallique clair et lumineux
- * - 20 à 27 jours : Or (Le Conquérant) — jaune vif mat (#FFD60A) / doré chaleureux
- * - 28 jours et plus : Diamant (L'Indomptable) — bleu glacier / cyan électrique subtil
+ * - 5 à 11 jours : Bronze
+ * - 12 à 19 jours : Argent
+ * - 20 à 27 jours (ou 20 à 30 en janvier) : Or
+ * - 28+ jours (ou 31/31 en janvier) : Diamant
  */
-function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
-  const tier = getHighestUnlockedTier(monthCount);
+function MemberTierStarBadge({
+  count,
+  isJanuary,
+}: {
+  count: number;
+  isJanuary: boolean;
+}) {
+  const tier = getHighestUnlockedTier(count, isJanuary);
   if (!tier) return null;
 
   const badgeStyles: Record<
@@ -44,8 +53,6 @@ function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
       gradientId: string;
       stops: [string, string, string];
       stroke: string;
-      pillBg: string;
-      pillBorder: string;
       textColor: string;
     }
   > = {
@@ -53,32 +60,24 @@ function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
       gradientId: 'star-grad-bronze',
       stops: ['#F3B680', '#CD7F32', '#8C5220'],
       stroke: '#A05A2C',
-      pillBg: 'bg-amber-600/12 dark:bg-amber-500/15',
-      pillBorder: 'border-amber-600/30 dark:border-amber-500/30',
       textColor: 'text-[#B86B28] dark:text-[#E59A59]',
     },
     silver: {
       gradientId: 'star-grad-silver',
       stops: ['#FFFFFF', '#CBD5E1', '#94A3B8'],
       stroke: '#94A3B8',
-      pillBg: 'bg-slate-400/15 dark:bg-slate-300/15',
-      pillBorder: 'border-slate-400/35 dark:border-slate-300/30',
       textColor: 'text-slate-600 dark:text-slate-200',
     },
     gold: {
       gradientId: 'star-grad-gold',
       stops: ['#FFF380', '#FFD60A', '#D99B00'],
       stroke: '#CA8A04',
-      pillBg: 'bg-[#FFD60A]/20 dark:bg-[#FFD60A]/15',
-      pillBorder: 'border-[#FFD60A]/50 dark:border-[#FFD60A]/40',
       textColor: 'text-[#9A6E00] dark:text-[#FFD60A]',
     },
     diamond: {
       gradientId: 'star-grad-diamond',
       stops: ['#E0F2FE', '#38BDF8', '#0284C7'],
       stroke: '#0284C7',
-      pillBg: 'bg-sky-400/15 dark:bg-sky-400/15',
-      pillBorder: 'border-sky-400/40 dark:border-sky-400/35',
       textColor: 'text-sky-600 dark:text-sky-300',
     },
   };
@@ -87,9 +86,9 @@ function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
 
   return (
     <span
-      title={`${tier.fullTitle} (${monthCount} j ce mois-ci)`}
+      title={`${tier.fullTitle} (${count} j ${isJanuary ? 'sobres' : 'ce mois-ci'})`}
       aria-label={tier.fullTitle}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border ${style.pillBg} ${style.pillBorder} shrink-0`}
+      className="inline-flex items-center gap-1 shrink-0"
     >
       <svg
         viewBox="0 0 24 24"
@@ -111,7 +110,7 @@ function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
           d="M12 2.2l2.92 6.08 6.68.92-4.86 4.68 1.18 6.62L12 17.32 6.08 20.5l1.18-6.62L2.4 9.2l6.68-.92L12 2.2z"
         />
       </svg>
-      <span className={`text-[10px] font-extrabold leading-none ${style.textColor}`}>
+      <span className={`text-[10.5px] font-extrabold leading-none ${style.textColor}`}>
         {tier.name}
       </span>
     </span>
@@ -120,14 +119,16 @@ function MemberTierStarBadge({ monthCount }: { monthCount: number }) {
 
 interface FriendsCircleViewProps {
   supabaseGroup: UseSupabaseGroupReturn;
+  todayKey: string;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
   onTriggerHaptic?: (pattern?: number | number[]) => void;
-  onSwipeDownToTrophies: () => void;
 }
 
 export function FriendsCircleView({
   supabaseGroup,
+  todayKey,
+  scrollRef,
   onTriggerHaptic,
-  onSwipeDownToTrophies,
 }: FriendsCircleViewProps) {
   const {
     groupId,
@@ -141,9 +142,42 @@ export function FriendsCircleView({
 
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  const now = new Date();
-  const currentMonthLabel = `${MONTHS_FR[now.getMonth()]} ${now.getFullYear()}`;
-  const validatedTodayCount = members.filter((m) => m.hasValidatedToday).length;
+  const [todayYear, todayMonth] = todayKey.split('-').map(Number);
+  const isJanuary = todayMonth === 1;
+  const currentMonthLabel = `${MONTHS_FR[Math.max(0, todayMonth - 1)]} ${todayYear}`;
+
+  const rankedMembers = useMemo(() => {
+    const enriched = members.map((member) => {
+      if (isJanuary) {
+        const jan = getJanuarySoberStats(member.loggedDates, todayYear, todayKey);
+        return {
+          ...member,
+          displayScore: jan.soberDays,
+        };
+      }
+      return {
+        ...member,
+        displayScore: member.monthCount,
+      };
+    });
+
+    return enriched.sort((a, b) => {
+      if (b.displayScore !== a.displayScore) return b.displayScore - a.displayScore;
+      if (isJanuary) {
+        if (a.hasValidatedToday !== b.hasValidatedToday) {
+          return a.hasValidatedToday ? 1 : -1;
+        }
+      } else {
+        if (a.hasValidatedToday !== b.hasValidatedToday) {
+          return a.hasValidatedToday ? -1 : 1;
+        }
+      }
+      return a.userName.localeCompare(b.userName, 'fr');
+    });
+  }, [members, isJanuary, todayYear, todayKey]);
+
+  const soberTodayCount = rankedMembers.filter((m) => !m.hasValidatedToday).length;
+  const validatedTodayCount = rankedMembers.filter((m) => m.hasValidatedToday).length;
 
   const handleCopyLink = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -168,28 +202,21 @@ export function FriendsCircleView({
   };
 
   return (
-    <div className="w-full h-full flex flex-col items-center overflow-y-auto px-[18px] pt-1 pb-6 touch-pan-y">
-      {/* Poignée de retour vers le haut (Trophées) */}
-      <button
-        type="button"
-        onClick={() => {
-          onTriggerHaptic?.(10);
-          onSwipeDownToTrophies();
-        }}
-        className="w-full max-w-[420px] py-2 mb-2 flex flex-col items-center justify-center gap-0.5 text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors cursor-pointer shrink-0"
-      >
-        <div className="w-9 h-1 rounded-full bg-[var(--text-muted)]/30 mb-1" />
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide">
-          <ChevronDown className="w-3.5 h-3.5" />
-          <span>Glissez vers le bas pour revenir aux Trophées</span>
-        </span>
-      </button>
-
+    <div
+      ref={scrollRef}
+      className="w-full h-full flex flex-col items-center overflow-y-auto overscroll-contain px-[18px] pt-1 pb-6 touch-pan-y"
+    >
       {/* En-tête du groupe & bouton d'invitation */}
-      <div className="w-full max-w-[420px] p-4 mb-3.5 rounded-[24px] bg-[var(--card-bg)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)] shrink-0">
+      <div className="w-full max-w-[420px] p-4 mb-3.5 rounded-[22px] bg-[var(--card-bg)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)] shrink-0">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-[#FFD60A] text-[#111111] flex items-center justify-center shrink-0 shadow-sm">
+            <div
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-sm ${
+                isJanuary
+                  ? 'bg-[#16A34A] text-white'
+                  : 'bg-[#FFD60A] text-[#111111]'
+              }`}
+            >
               <Users className="w-5 h-5 stroke-[2.3]" />
             </div>
             <div className="min-w-0">
@@ -200,7 +227,9 @@ export function FriendsCircleView({
               </div>
               <p className="text-[11px] font-semibold text-[var(--text-muted)] truncate">
                 {isConfigured
-                  ? `${validatedTodayCount}/${members.length} ont validé aujourd'hui · ${currentMonthLabel}`
+                  ? isJanuary
+                    ? `${soberTodayCount}/${rankedMembers.length} sobres aujourd'hui · ${currentMonthLabel}`
+                    : `${validatedTodayCount}/${rankedMembers.length} ont validé aujourd'hui · ${currentMonthLabel}`
                   : 'Configure ton profil pour voir tes potes'}
               </p>
             </div>
@@ -277,13 +306,13 @@ export function FriendsCircleView({
       {/* Légende de la liste */}
       <div className="w-full max-w-[420px] shrink-0 flex items-center justify-between px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
         <span>Membre & état du jour</span>
-        <span>Ce mois-ci</span>
+        <span>{isJanuary ? 'Jours sobres' : 'Ce mois-ci'}</span>
       </div>
 
       {/* Liste des membres du groupe */}
       <div className="w-full max-w-[420px] shrink-0 flex flex-col gap-2">
-        {members.length === 0 ? (
-          <div className="w-full rounded-[22px] p-6 bg-[var(--card-bg)] border border-[var(--border-subtle)] text-center">
+        {rankedMembers.length === 0 ? (
+          <div className="w-full rounded-[20px] p-6 bg-[var(--card-bg)] border border-[var(--border-subtle)] text-center">
             <p className="text-[13px] font-bold text-[var(--text-main)] mb-1">
               Aucun membre trouvé dans ce cercle
             </p>
@@ -292,8 +321,8 @@ export function FriendsCircleView({
             </p>
           </div>
         ) : (
-          members.map((member) => {
-            const memberTier = getHighestUnlockedTier(member.monthCount);
+          rankedMembers.map((member) => {
+            const memberTier = getHighestUnlockedTier(member.displayScore, isJanuary);
             return (
               <div
                 key={member.userName.toLowerCase()}
@@ -301,20 +330,31 @@ export function FriendsCircleView({
               >
                 {/* Gauche : Pastille d'état du jour + Prénom + Badge/Étoile de palier */}
                 <div className="flex items-center gap-3 min-w-0">
-                  {/* Pastille jaune mat (#FFD60A) si validé aujourd'hui, ou cercle gris/vide sinon */}
                   <span
                     aria-label={
-                      member.hasValidatedToday
+                      isJanuary
+                        ? member.hasValidatedToday
+                          ? "A bu aujourd'hui"
+                          : "Sobre aujourd'hui"
+                        : member.hasValidatedToday
                         ? "A validé sa journée aujourd'hui"
                         : "N'a pas encore validé aujourd'hui"
                     }
                     title={
-                      member.hasValidatedToday
+                      isJanuary
+                        ? member.hasValidatedToday
+                          ? "Écart aujourd'hui"
+                          : "Sobre aujourd'hui"
+                        : member.hasValidatedToday
                         ? "Validé aujourd'hui"
                         : "Pas encore validé aujourd'hui"
                     }
                     className={`w-4 h-4 rounded-full shrink-0 transition-all duration-300 ${
-                      member.hasValidatedToday
+                      isJanuary
+                        ? member.hasValidatedToday
+                          ? 'bg-[#DC2626] shadow-[0_0_10px_rgba(220,38,38,0.45)]'
+                          : 'bg-[#16A34A] shadow-[0_0_10px_rgba(22,163,74,0.4)]'
+                        : member.hasValidatedToday
                         ? 'bg-[#FFD60A] shadow-[0_0_10px_rgba(255,214,10,0.45)]'
                         : 'bg-transparent border-2 border-neutral-300 dark:border-neutral-600'
                     }`}
@@ -330,10 +370,17 @@ export function FriendsCircleView({
                           · Toi
                         </span>
                       )}
-                      <MemberTierStarBadge monthCount={member.monthCount} />
+                      <MemberTierStarBadge
+                        count={member.displayScore}
+                        isJanuary={isJanuary}
+                      />
                     </div>
                     <span className="block text-[11px] font-semibold text-[var(--text-muted)] truncate">
-                      {member.hasValidatedToday
+                      {isJanuary
+                        ? member.hasValidatedToday
+                          ? "Écart noté aujourd'hui"
+                          : "Sobre aujourd'hui"
+                        : member.hasValidatedToday
                         ? "Noté pour aujourd'hui"
                         : 'En attente aujourd’hui'}
                       {memberTier ? ` · ${memberTier.rankTitle}` : ''}
@@ -341,10 +388,16 @@ export function FriendsCircleView({
                   </div>
                 </div>
 
-                {/* Droite : Compteur total de jours validés sur le mois en cours */}
+                {/* Droite : Compteur du mois (sobres en janvier, bus les autres mois) */}
                 <div className="text-right shrink-0">
-                  <span className="text-[18px] font-extrabold text-[var(--text-main)] tabular-nums">
-                    {member.monthCount}
+                  <span
+                    className={`text-[18px] font-extrabold tabular-nums ${
+                      isJanuary
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-[var(--text-main)]'
+                    }`}
+                  >
+                    {member.displayScore}
                   </span>
                   <span className="text-[11px] font-bold text-[var(--text-muted)] ml-1">
                     j

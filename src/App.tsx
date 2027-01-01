@@ -11,6 +11,7 @@ import {
   Trophy,
   Calendar as CalendarIcon,
   User,
+  Users,
 } from 'lucide-react';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -266,9 +267,11 @@ export default function App() {
 
   // États pour le slide horizontal (Swipe gauche / droite) et vertical (Trophées ↕ Potes)
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const trophiesScrollRef = useRef<HTMLDivElement | null>(null);
+  const friendsScrollRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
-  const dragAxisRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
+  const dragAxisRef = useRef<'none' | 'horizontal' | 'vertical' | 'scroll'>('none');
   const [dragOffsetPx, setDragOffsetPx] = useState<number>(0);
   const [verticalDragOffsetPx, setVerticalDragOffsetPx] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -521,7 +524,7 @@ export default function App() {
     toggleDateValidation(dateKey);
   };
 
-  // --- GESTION DU SWIPE HORIZONTAL & VERTICAL (SUR LA PAGE TROPHÉES) ---
+  // --- GESTION DU SWIPE HORIZONTAL & VERTICAL (SANS CONFLIT AVEC LE SCROLL) ---
   const handleSwipeStart = (clientX: number, clientY: number) => {
     touchStartX.current = clientX;
     touchStartY.current = clientY;
@@ -534,17 +537,40 @@ export default function App() {
     const deltaX = clientX - touchStartX.current;
     const deltaY = clientY - touchStartY.current;
 
+    if (dragAxisRef.current === 'scroll') return;
+
     if (dragAxisRef.current === 'none') {
-      if (Math.abs(deltaX) > 10 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      if (Math.abs(deltaX) > 12 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) {
         dragAxisRef.current = 'horizontal';
         setIsDragging(true);
-      } else if (
-        currentView === 'trophies' &&
-        Math.abs(deltaY) > 12 &&
-        Math.abs(deltaY) > Math.abs(deltaX)
-      ) {
-        dragAxisRef.current = 'vertical';
-        setIsDragging(true);
+      } else if (Math.abs(deltaY) > 14 && Math.abs(deltaY) > Math.abs(deltaX) * 1.25) {
+        if (currentView === 'trophies') {
+          const activeScrollEl =
+            trophiesSubView === 'trophies'
+              ? trophiesScrollRef.current
+              : friendsScrollRef.current;
+
+          const isAtBottom = activeScrollEl
+            ? activeScrollEl.scrollTop + activeScrollEl.clientHeight >=
+              activeScrollEl.scrollHeight - 8
+            : true;
+          const isAtTop = activeScrollEl ? activeScrollEl.scrollTop <= 8 : true;
+
+          // Ne déclenche le slide vertical qu'aux extrémités du scroll pour éviter tout bug pendant le défilement
+          if (
+            (trophiesSubView === 'trophies' && deltaY < 0 && isAtBottom) ||
+            (trophiesSubView === 'friends' && deltaY > 0 && isAtTop)
+          ) {
+            dragAxisRef.current = 'vertical';
+            setIsDragging(true);
+          } else {
+            dragAxisRef.current = 'scroll';
+            return;
+          }
+        } else {
+          dragAxisRef.current = 'scroll';
+          return;
+        }
       } else {
         return;
       }
@@ -560,13 +586,12 @@ export default function App() {
         setDragOffsetPx(deltaX);
       }
     } else if (dragAxisRef.current === 'vertical' && currentView === 'trophies') {
-      // Sur Trophées (en haut) : swipe vers le haut (deltaY < 0) ouvre Potes / Cercle
       if (trophiesSubView === 'trophies' && deltaY > 0) {
-        setVerticalDragOffsetPx(deltaY * 0.2);
+        setVerticalDragOffsetPx(0);
       } else if (trophiesSubView === 'friends' && deltaY < 0) {
-        setVerticalDragOffsetPx(deltaY * 0.2);
+        setVerticalDragOffsetPx(0);
       } else {
-        setVerticalDragOffsetPx(deltaY);
+        setVerticalDragOffsetPx(deltaY * 0.75);
       }
     }
   };
@@ -730,46 +755,97 @@ export default function App() {
           }}
           className="flex w-[300%] h-full will-change-transform"
         >
-          {/* VUE 0 : TROPHÉES (HAUT) ↕ POTES / CERCLE (BAS PAR SWIPE VERS LE HAUT) */}
+          {/* VUE 0 : SECTION GAUCHE ORGANISÉE (ONGLETS TROPHÉES / POTES + SLIDE FLUIDE) */}
           <section
             aria-hidden={currentView !== 'trophies'}
-            className="w-1/3 h-full relative overflow-hidden"
+            className="w-1/3 h-full flex flex-col overflow-hidden"
           >
-            <div
-              style={{
-                transform: `translate3d(0, calc(${baseVerticalTranslatePercent}% + ${verticalDragOffsetPx}px), 0)`,
-                transition: isDragging
-                  ? 'none'
-                  : 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-              className="flex flex-col w-full h-[200%] will-change-transform"
-            >
-              {/* Étage supérieur : Trophées */}
-              <div className="w-full h-1/2 overflow-hidden">
-                <TrophiesView
-                  validatedDates={validatedDates}
-                  onTriggerHaptic={triggerHaptic}
-                  onNavigateHome={() => setCurrentView('tracker')}
-                  onNavigateCalendar={() => {
-                    setDisplayedDate(new Date());
-                    setCurrentView('calendar');
+            {/* Sélecteur segmenté fixe en haut de la section gauche */}
+            <div className="w-full px-[18px] pt-1.5 pb-2 shrink-0 flex justify-center">
+              <div
+                role="tablist"
+                aria-label="Sections de gauche"
+                className="w-full max-w-[420px] grid grid-cols-2 gap-1 p-1 rounded-[16px] bg-[var(--card-subtle)] border border-[var(--border-subtle)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={trophiesSubView === 'trophies'}
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setTrophiesSubView('trophies');
                   }}
-                  onSwipeUpToFriends={() => {
+                  className={`h-[36px] rounded-[12px] px-3 text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                    trophiesSubView === 'trophies'
+                      ? 'bg-[var(--card-bg)] text-[var(--text-main)] shadow-[var(--shadow-btn)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                  }`}
+                >
+                  <Trophy className="w-3.5 h-3.5 stroke-[2.3] shrink-0" />
+                  <span>Trophées</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={trophiesSubView === 'friends'}
+                  onClick={() => {
+                    triggerHaptic(10);
                     void supabaseGroup.refreshGroupData();
                     setTrophiesSubView('friends');
                   }}
-                  groupMemberCount={supabaseGroup.members.length}
-                  groupId={supabaseGroup.groupId}
-                />
+                  className={`h-[36px] rounded-[12px] px-3 text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                    trophiesSubView === 'friends'
+                      ? 'bg-[var(--card-bg)] text-[var(--text-main)] shadow-[var(--shadow-btn)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 stroke-[2.3] shrink-0" />
+                  <span>
+                    Potes
+                    {supabaseGroup.members.length > 0
+                      ? ` · ${supabaseGroup.members.length}`
+                      : ''}
+                  </span>
+                </button>
               </div>
+            </div>
 
-              {/* Étage inférieur : Vue Potes / Cercle */}
-              <div className="w-full h-1/2 overflow-hidden">
-                <FriendsCircleView
-                  supabaseGroup={supabaseGroup}
-                  onTriggerHaptic={triggerHaptic}
-                  onSwipeDownToTrophies={() => setTrophiesSubView('trophies')}
-                />
+            {/* Piste verticale fluide entre Trophées et Potes */}
+            <div className="flex-1 min-h-0 w-full relative overflow-hidden">
+              <div
+                style={{
+                  transform: `translate3d(0, calc(${baseVerticalTranslatePercent}% + ${verticalDragOffsetPx}px), 0)`,
+                  transition: isDragging
+                    ? 'none'
+                    : 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="flex flex-col w-full h-[200%] will-change-transform"
+              >
+                {/* Étage supérieur : Trophées */}
+                <div className="w-full h-1/2 overflow-hidden">
+                  <TrophiesView
+                    validatedDates={validatedDates}
+                    todayKey={todayKey}
+                    scrollRef={trophiesScrollRef}
+                    onTriggerHaptic={triggerHaptic}
+                    onNavigateHome={() => setCurrentView('tracker')}
+                    onNavigateCalendar={() => {
+                      setDisplayedDate(new Date());
+                      setCurrentView('calendar');
+                    }}
+                  />
+                </div>
+
+                {/* Étage inférieur : Vue Potes / Cercle */}
+                <div className="w-full h-1/2 overflow-hidden">
+                  <FriendsCircleView
+                    supabaseGroup={supabaseGroup}
+                    todayKey={todayKey}
+                    scrollRef={friendsScrollRef}
+                    onTriggerHaptic={triggerHaptic}
+                  />
+                </div>
               </div>
             </div>
           </section>
@@ -1140,9 +1216,7 @@ export default function App() {
         </div>
         <span className="text-[10px] font-semibold text-[var(--text-muted)] tracking-wide">
           {currentView === 'trophies'
-            ? trophiesSubView === 'friends'
-              ? "↓ Bas pour Trophées • Gauche pour Aujourd'hui →"
-              : "↑ Haut pour Potes / Cercle • Gauche pour Aujourd'hui →"
+            ? "Glissez vers la gauche pour Aujourd'hui →"
             : currentView === 'tracker'
             ? '← Trophées (droite) • Calendrier (gauche) →'
             : "Glissez vers la droite pour aujourd'hui"}

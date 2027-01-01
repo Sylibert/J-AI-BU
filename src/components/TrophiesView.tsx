@@ -9,8 +9,7 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  Users,
+  ShieldCheck,
 } from 'lucide-react';
 
 export interface TrophyTier {
@@ -87,9 +86,110 @@ export const TROPHY_TIERS: TrophyTier[] = [
   },
 ];
 
-export function getHighestUnlockedTier(monthCount: number): TrophyTier | null {
-  const unlocked = TROPHY_TIERS.filter((t) => monthCount >= t.targetDays);
+export const JANUARY_TROPHY_TIERS: TrophyTier[] = [
+  {
+    id: 'bronze',
+    name: 'Bronze',
+    rankTitle: 'Le Sage',
+    fullTitle: 'Bronze — Le Sage',
+    targetDays: 5,
+    emoji: '🥉',
+    subtitle: 'Le Sage',
+    description: '5 jours sans alcool en janvier.',
+    accentColor: '#CD7F32',
+    borderClass: 'border-amber-600/35 dark:border-amber-500/40',
+    badgeBg: 'bg-gradient-to-br from-[#E39A5C] via-[#CD7F32] to-[#8C5220]',
+    glowColor: 'rgba(205, 127, 50, 0.25)',
+  },
+  {
+    id: 'silver',
+    name: 'Argent',
+    rankTitle: 'Le Résistant',
+    fullTitle: 'Argent — Le Résistant',
+    targetDays: 12,
+    emoji: '🥈',
+    subtitle: 'Le Résistant',
+    description: '12 jours sans alcool en janvier.',
+    accentColor: '#94A3B8',
+    borderClass: 'border-slate-300/50 dark:border-slate-500/50',
+    badgeBg: 'bg-gradient-to-br from-[#F1F5F9] via-[#CBD5E1] to-[#94A3B8]',
+    glowColor: 'rgba(203, 213, 225, 0.3)',
+  },
+  {
+    id: 'gold',
+    name: 'Or',
+    rankTitle: "L'Inflexible",
+    fullTitle: "Or — L'Inflexible",
+    targetDays: 20,
+    emoji: '🥇',
+    subtitle: "L'Inflexible",
+    description: '20 jours sans alcool en janvier.',
+    accentColor: '#16A34A',
+    borderClass: 'border-emerald-500/45 dark:border-emerald-400/50',
+    badgeBg: 'bg-gradient-to-br from-[#FFE55C] via-[#FFD60A] to-[#CA8A04]',
+    glowColor: 'rgba(22, 163, 74, 0.3)',
+  },
+  {
+    id: 'diamond',
+    name: 'Diamant',
+    rankTitle: 'Dry January Parfait',
+    fullTitle: 'Diamant — Dry January Parfait',
+    targetDays: 31,
+    emoji: '💎',
+    subtitle: 'Dry January Parfait',
+    description: 'Le mois complet (31/31 jours) sans une goutte d’alcool.',
+    accentColor: '#10B981',
+    borderClass: 'border-emerald-400/50 dark:border-emerald-400/50',
+    badgeBg: 'bg-gradient-to-br from-[#A7F3D0] via-[#10B981] to-[#0284C7]',
+    glowColor: 'rgba(16, 185, 129, 0.38)',
+  },
+];
+
+export function getHighestUnlockedTier(
+  count: number,
+  isJanuary = false
+): TrophyTier | null {
+  const tiers = isJanuary ? JANUARY_TROPHY_TIERS : TROPHY_TIERS;
+  const unlocked = tiers.filter((t) => count >= t.targetDays);
   return unlocked.length > 0 ? unlocked[unlocked.length - 1] : null;
+}
+
+/**
+ * Calcule le nombre de jours sans alcool écoulés pour un mois de janvier donné (year)
+ * par rapport à todayKey (YYYY-MM-DD).
+ */
+export function getJanuarySoberStats(
+  validatedDates: string[],
+  year: number,
+  todayKey: string
+): { soberDays: number; drinkDays: number; elapsedDays: number; totalDays: number } {
+  const totalDays = 31;
+  const monthPrefix = `${year}-01-`;
+  const [todayYear, todayMonth, todayDay] = todayKey.split('-').map(Number);
+
+  let elapsedDays = 0;
+  if (year < todayYear || (year === todayYear && todayMonth > 1)) {
+    elapsedDays = totalDays;
+  } else if (year === todayYear && todayMonth === 1) {
+    elapsedDays = Math.min(totalDays, Math.max(0, todayDay));
+  } else {
+    elapsedDays = 0;
+  }
+
+  const maxDateKey = `${year}-01-${String(elapsedDays).padStart(2, '0')}`;
+  const drinkDaysInMonth = validatedDates.filter((d) => d.startsWith(monthPrefix));
+  const drinkDaysElapsed =
+    elapsedDays > 0
+      ? drinkDaysInMonth.filter((d) => d <= maxDateKey).length
+      : 0;
+  const soberDays = Math.max(0, elapsedDays - drinkDaysElapsed);
+
+  return {
+    soberDays,
+    drinkDays: drinkDaysInMonth.length,
+    elapsedDays,
+    totalDays,
+  };
 }
 
 const MONTHS_FR = [
@@ -109,56 +209,69 @@ const MONTHS_FR = [
 
 interface TrophiesViewProps {
   validatedDates: string[];
+  todayKey: string;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
   onTriggerHaptic?: (pattern?: number | number[]) => void;
   onNavigateHome?: () => void;
   onNavigateCalendar?: () => void;
-  onSwipeUpToFriends?: () => void;
-  groupMemberCount?: number;
-  groupId?: string;
 }
 
 export function TrophiesView({
   validatedDates,
+  todayKey,
+  scrollRef,
   onTriggerHaptic,
   onNavigateHome,
-  onSwipeUpToFriends,
-  groupMemberCount = 0,
-  groupId = '',
 }: TrophiesViewProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
 
-  // Nombre de jours pour le mois affiché
-  const currentMonthPrefix = `${selectedDate.getFullYear()}-${String(
-    selectedDate.getMonth() + 1
-  ).padStart(2, '0')}-`;
+  const selectedYear = selectedDate.getFullYear();
+  const selectedMonth = selectedDate.getMonth();
+  const isJanuary = selectedMonth === 0;
 
-  const daysInCurrentMonth = new Date(
-    selectedDate.getFullYear(),
-    selectedDate.getMonth() + 1,
-    0
-  ).getDate();
+  const currentMonthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(
+    2,
+    '0'
+  )}-`;
 
-  const monthCount = useMemo(() => {
-    return validatedDates.filter((d) => d.startsWith(currentMonthPrefix)).length;
-  }, [validatedDates, currentMonthPrefix]);
+  const daysInCurrentMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
+
+  const { activeCount, drinkCount, tiers, maxTierDays } = useMemo(() => {
+    if (isJanuary) {
+      const janStats = getJanuarySoberStats(validatedDates, selectedYear, todayKey);
+      return {
+        activeCount: janStats.soberDays,
+        drinkCount: janStats.drinkDays,
+        tiers: JANUARY_TROPHY_TIERS,
+        maxTierDays: 31,
+      };
+    }
+
+    const drinks = validatedDates.filter((d) =>
+      d.startsWith(currentMonthPrefix)
+    ).length;
+    return {
+      activeCount: drinks,
+      drinkCount: drinks,
+      tiers: TROPHY_TIERS,
+      maxTierDays: 28,
+    };
+  }, [isJanuary, validatedDates, selectedYear, todayKey, currentMonthPrefix]);
 
   const isCurrentRealMonth = useMemo(() => {
     const now = new Date();
-    return (
-      now.getFullYear() === selectedDate.getFullYear() &&
-      now.getMonth() === selectedDate.getMonth()
-    );
-  }, [selectedDate]);
+    return now.getFullYear() === selectedYear && now.getMonth() === selectedMonth;
+  }, [selectedYear, selectedMonth]);
 
   // Trophée le plus élevé atteint ce mois
   const highestUnlockedTier = useMemo(() => {
-    return getHighestUnlockedTier(monthCount);
-  }, [monthCount]);
+    return getHighestUnlockedTier(activeCount, isJanuary);
+  }, [activeCount, isJanuary]);
 
   // Prochain trophée à atteindre
   const nextTargetTier = useMemo(() => {
-    return TROPHY_TIERS.find((t) => monthCount < t.targetDays) || null;
-  }, [monthCount]);
+    return tiers.find((t) => activeCount < t.targetDays) || null;
+  }, [tiers, activeCount]);
 
   const handlePrevMonth = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -180,7 +293,7 @@ export function TrophiesView({
 
   // Icône du composant selon le palier
   const renderTierIcon = (id: TrophyTier['id'], isUnlocked: boolean) => {
-    const iconClass = `w-6 h-6 ${
+    const iconClass = `w-5 h-5 ${
       isUnlocked
         ? id === 'gold' || id === 'silver'
           ? 'text-[#111111]'
@@ -200,10 +313,13 @@ export function TrophiesView({
   };
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-start overflow-y-auto px-[18px] pt-2 pb-6 touch-pan-y">
-      {/* Sélecteur de mois horizontal — flux vertical strict (shrink-0 + mb-4 = 16px) pour Safari iOS */}
-      <div className="w-full max-w-[420px] shrink-0 mb-4">
-        <div className="flex items-center justify-between px-2 py-1.5 bg-[var(--card-bg)] rounded-[20px] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]">
+    <div
+      ref={scrollRef}
+      className="w-full h-full flex flex-col items-center justify-start overflow-y-auto overscroll-contain px-[18px] pt-1 pb-6 touch-pan-y"
+    >
+      {/* Sélecteur de mois horizontal */}
+      <div className="w-full max-w-[420px] shrink-0 mb-3.5">
+        <div className="flex items-center justify-between px-2 py-1.5 bg-[var(--card-bg)] rounded-[18px] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]">
           <button
             type="button"
             onClick={handlePrevMonth}
@@ -215,13 +331,13 @@ export function TrophiesView({
 
           <div className="flex flex-col items-center justify-center text-center min-w-0 px-2">
             <span className="text-[13px] font-extrabold uppercase tracking-wider text-[var(--text-main)] leading-tight">
-              {MONTHS_FR[selectedDate.getMonth()]} {selectedDate.getFullYear()}
+              {MONTHS_FR[selectedMonth]} {selectedYear}
             </span>
             {!isCurrentRealMonth && (
               <button
                 type="button"
                 onClick={handleResetToCurrentMonth}
-                className="text-[10px] font-semibold text-[#FFD60A] underline underline-offset-2 hover:opacity-80 mt-0.5"
+                className="text-[10px] font-semibold text-[#FFD60A] underline underline-offset-2 hover:opacity-80 mt-0.5 cursor-pointer"
               >
                 Revenir à ce mois-ci
               </button>
@@ -239,72 +355,117 @@ export function TrophiesView({
         </div>
       </div>
 
-      {/* Carte d'en-tête : STATUT DU MOIS (shrink-0, sans positionnement absolu superflu) */}
-      <div className="w-full max-w-[420px] shrink-0 p-4 mb-3.5 rounded-[24px] bg-[var(--card-bg)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]">
+      {/* Carte d'en-tête : STATUT DU MOIS */}
+      <div className="w-full max-w-[420px] shrink-0 p-4 mb-3 rounded-[22px] bg-[var(--card-bg)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]">
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 shrink-0 rounded-full bg-[var(--card-subtle)] flex items-center justify-center text-[17px] shadow-sm">
-              {highestUnlockedTier ? highestUnlockedTier.emoji : '🎯'}
+              {highestUnlockedTier ? highestUnlockedTier.emoji : isJanuary ? '🌿' : '🎯'}
             </span>
             <div className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Statut du mois
+              <span
+                className={`block text-[10px] font-bold uppercase tracking-wider ${
+                  isJanuary
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {isJanuary ? 'Défi Janvier · Sobriété' : 'Statut du mois'}
               </span>
               <span className="block text-[14px] font-extrabold text-[var(--text-main)] truncate">
                 {highestUnlockedTier
                   ? highestUnlockedTier.fullTitle
+                  : isJanuary
+                  ? 'En route pour Le Sage'
                   : 'En route pour le Bronze'}
               </span>
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <span className="text-[20px] font-black text-[var(--text-main)] tabular-nums">
-              {monthCount}
+            <span
+              className={`text-[20px] font-black tabular-nums ${
+                isJanuary
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-[var(--text-main)]'
+              }`}
+            >
+              {activeCount}
             </span>
             <span className="text-[11px] font-semibold text-[var(--text-muted)]">
               /{daysInCurrentMonth} j
             </span>
+            {isJanuary && (
+              <span className="block text-[10px] font-bold text-[var(--text-muted)] leading-none mt-0.5">
+                sans alcool
+              </span>
+            )}
           </div>
         </div>
 
         {/* Message de motivation */}
         <div className="flex items-center gap-1.5 py-1.5 px-2.5 rounded-xl bg-[var(--card-subtle)] text-[11px] font-semibold text-[var(--text-main)] mb-3">
-          <Sparkles className="w-3.5 h-3.5 text-[#FFD60A] shrink-0" />
+          {isJanuary ? (
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+          ) : (
+            <Sparkles className="w-3.5 h-3.5 text-[#FFD60A] shrink-0" />
+          )}
           <span className="truncate">
             {nextTargetTier ? (
-              <>
-                Plus que{' '}
-                <strong className="text-[#FFD60A] font-bold">
-                  {nextTargetTier.targetDays - monthCount} jour
-                  {nextTargetTier.targetDays - monthCount > 1 ? 's' : ''}
-                </strong>{' '}
-                pour {nextTargetTier.fullTitle} {nextTargetTier.emoji}
-              </>
+              isJanuary ? (
+                nextTargetTier.id === 'diamond' && drinkCount > 0 ? (
+                  <span className="text-red-600 dark:text-red-400 font-bold">
+                    Diamant (31/31) manqué · {drinkCount} écart{drinkCount > 1 ? 's' : ''} ce mois-ci
+                  </span>
+                ) : (
+                  <>
+                    Plus que{' '}
+                    <strong className="text-emerald-600 dark:text-emerald-400 font-bold">
+                      {nextTargetTier.targetDays - activeCount} jour
+                      {nextTargetTier.targetDays - activeCount > 1 ? 's' : ''} sobre
+                      {nextTargetTier.targetDays - activeCount > 1 ? 's' : ''}
+                    </strong>{' '}
+                    pour {nextTargetTier.fullTitle} {nextTargetTier.emoji}
+                  </>
+                )
+              ) : (
+                <>
+                  Plus que{' '}
+                  <strong className="text-[#FFD60A] font-bold">
+                    {nextTargetTier.targetDays - activeCount} jour
+                    {nextTargetTier.targetDays - activeCount > 1 ? 's' : ''}
+                  </strong>{' '}
+                  pour {nextTargetTier.fullTitle} {nextTargetTier.emoji}
+                </>
+              )
             ) : (
-              <span className="text-cyan-500 dark:text-cyan-400 font-bold">
-                Félicitations ! Tous les trophées du mois sont débloqués 💎
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                {isJanuary
+                  ? 'Bravo ! Mois de janvier complet sans alcool 💎'
+                  : 'Félicitations ! Tous les trophées du mois sont débloqués 💎'}
               </span>
             )}
           </span>
         </div>
 
-        {/* Timeline de progression jalonnée (0 -> 5 -> 12 -> 20 -> 28) */}
+        {/* Timeline de progression jalonnée */}
         <div className="pt-1 pb-0.5">
-          {/* Ligne de fond */}
           <div className="h-2 w-full bg-[var(--card-subtle)] rounded-full overflow-hidden border border-[var(--border-subtle)]">
             <div
-              className="h-full bg-gradient-to-r from-amber-500 via-[#FFD60A] to-cyan-400 transition-all duration-500 ease-out rounded-full"
+              className={`h-full transition-all duration-500 ease-out rounded-full ${
+                isJanuary
+                  ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400'
+                  : 'bg-gradient-to-r from-amber-500 via-[#FFD60A] to-cyan-400'
+              }`}
               style={{
-                width: `${Math.min(100, Math.round((monthCount / 28) * 100))}%`,
+                width: `${Math.min(100, Math.round((activeCount / maxTierDays) * 100))}%`,
               }}
             />
           </div>
 
-          {/* Balises des 4 trophées */}
           <div className="flex justify-between items-center mt-2 px-0.5">
-            {TROPHY_TIERS.map((tier) => {
-              const isPassed = monthCount >= tier.targetDays;
+            {tiers.map((tier) => {
+              const isPassed = activeCount >= tier.targetDays;
               return (
                 <div
                   key={tier.id}
@@ -332,15 +493,17 @@ export function TrophiesView({
         </div>
       </div>
 
-      {/* Liste des 4 trophées (shrink-0 pour préserver la hauteur sur iOS) */}
+      {/* Liste des 4 trophées */}
       <div className="w-full max-w-[420px] shrink-0 flex flex-col gap-2.5">
-        {TROPHY_TIERS.map((tier) => {
-          const isUnlocked = monthCount >= tier.targetDays;
+        {tiers.map((tier) => {
+          const isUnlocked = activeCount >= tier.targetDays;
+          const isDiamondMissed =
+            isJanuary && tier.id === 'diamond' && drinkCount > 0 && !isUnlocked;
           const progressPercent = Math.min(
             100,
-            Math.round((monthCount / tier.targetDays) * 100)
+            Math.round((activeCount / tier.targetDays) * 100)
           );
-          const remainingDays = Math.max(0, tier.targetDays - monthCount);
+          const remainingDays = Math.max(0, tier.targetDays - activeCount);
 
           return (
             <div
@@ -353,16 +516,18 @@ export function TrophiesView({
                   ? `0 6px 20px -4px ${tier.glowColor}`
                   : 'var(--shadow-card)',
               }}
-              className={`rounded-[22px] p-3.5 transition-all duration-300 border ${
-                tier.borderClass
-              } ${
-                isUnlocked ? 'bg-[var(--card-bg)]' : 'bg-[var(--card-bg)] opacity-85'
+              className={`rounded-[20px] p-3.5 transition-all duration-300 border ${
+                isDiamondMissed
+                  ? 'border-red-500/30 bg-[var(--card-bg)] opacity-80'
+                  : `${tier.borderClass} bg-[var(--card-bg)] ${
+                      isUnlocked ? '' : 'opacity-85'
+                    }`
               }`}
             >
               <div className="flex items-center gap-3">
-                {/* Badge 3D / Médaille */}
+                {/* Médaille */}
                 <div
-                  className={`relative shrink-0 w-12 h-12 rounded-[16px] flex items-center justify-center shadow-md transition-transform duration-300 ${
+                  className={`relative shrink-0 w-11 h-11 rounded-[14px] flex items-center justify-center shadow-md transition-transform duration-300 ${
                     isUnlocked
                       ? `${tier.badgeBg} ring-2 ring-white/30 dark:ring-white/10 scale-100`
                       : 'bg-neutral-200 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 opacity-60'
@@ -370,11 +535,12 @@ export function TrophiesView({
                 >
                   {renderTierIcon(tier.id, isUnlocked)}
 
-                  {/* Indicateur de verrouillage / validation */}
                   <div
                     className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[10px] shadow-sm ${
                       isUnlocked
                         ? 'bg-emerald-500 text-white'
+                        : isDiamondMissed
+                        ? 'bg-red-600 text-white'
                         : 'bg-neutral-600 text-neutral-200'
                     }`}
                   >
@@ -388,7 +554,7 @@ export function TrophiesView({
 
                 {/* Détails du trophée */}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <h2 className="text-[13.5px] font-extrabold text-[var(--text-main)] truncate">
                         {tier.fullTitle}
@@ -397,18 +563,26 @@ export function TrophiesView({
                     </div>
 
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
+                      className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
                         isUnlocked
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                          : 'bg-neutral-100 dark:bg-neutral-800 text-[var(--text-muted)]'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : isDiamondMissed
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-[var(--text-muted)]'
                       }`}
                     >
-                      {isUnlocked ? 'Débloqué' : 'Verrouillé'}
+                      {isUnlocked
+                        ? 'Débloqué'
+                        : isDiamondMissed
+                        ? 'Manqué'
+                        : 'Verrouillé'}
                     </span>
                   </div>
 
                   <p className="text-[11px] text-[var(--text-muted)] line-clamp-1 mb-2 font-medium">
-                    {tier.description}
+                    {isDiamondMissed
+                      ? `31/31 jours sobres requis (${drinkCount} écart${drinkCount > 1 ? 's' : ''} en janvier).`
+                      : tier.description}
                   </p>
 
                   {/* Barre de progression individuelle */}
@@ -416,7 +590,13 @@ export function TrophiesView({
                     <div className="flex-1 h-1.5 bg-[var(--card-subtle)] rounded-full overflow-hidden border border-[var(--border-subtle)]">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${
-                          isUnlocked ? 'bg-emerald-500' : 'bg-[#FFD60A]'
+                          isUnlocked
+                            ? 'bg-emerald-500'
+                            : isDiamondMissed
+                            ? 'bg-red-500/60'
+                            : isJanuary
+                            ? 'bg-emerald-500/80'
+                            : 'bg-[#FFD60A]'
                         }`}
                         style={{ width: `${progressPercent}%` }}
                       />
@@ -429,7 +609,7 @@ export function TrophiesView({
                         </span>
                       ) : (
                         <span className="text-[var(--text-muted)]">
-                          {monthCount}/{tier.targetDays} j ({remainingDays} restant
+                          {activeCount}/{tier.targetDays} j ({remainingDays} restant
                           {remainingDays > 1 ? 's' : ''})
                         </span>
                       )}
@@ -442,38 +622,8 @@ export function TrophiesView({
         })}
       </div>
 
-      {/* Invitation au Swipe vers le haut : Vue Potes / Cercle */}
-      <div className="w-full max-w-[420px] shrink-0 mt-3.5 flex flex-col items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            onTriggerHaptic?.(10);
-            onSwipeUpToFriends?.();
-          }}
-          className="w-full py-2.5 px-4 rounded-[18px] bg-[var(--card-bg)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)] flex items-center justify-between gap-2 cursor-pointer active:scale-[0.98] transition-transform"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-7 h-7 shrink-0 rounded-full bg-[#FFD60A]/20 text-[var(--text-main)] flex items-center justify-center">
-              <Users className="w-3.5 h-3.5 stroke-[2.4]" />
-            </span>
-            <div className="text-left min-w-0">
-              <span className="block text-[12px] font-extrabold text-[var(--text-main)] truncate">
-                Vue Potes / Cercle {groupId ? `(#${groupId})` : ''}
-              </span>
-              <span className="block text-[10px] font-semibold text-[var(--text-muted)] truncate">
-                Glissez vers le haut pour voir la progression des amis
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 text-[11px] font-bold text-[var(--text-muted)] shrink-0">
-            {groupMemberCount > 0 && (
-              <span className="tabular-nums">{groupMemberCount}</span>
-            )}
-            <ChevronUp className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        </button>
-
+      {/* Lien discret retour Accueil */}
+      <div className="w-full max-w-[420px] shrink-0 mt-4 flex justify-center">
         <button
           type="button"
           onClick={onNavigateHome}
